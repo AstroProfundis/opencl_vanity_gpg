@@ -131,7 +131,7 @@ fn main() -> anyhow::Result<()> {
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
     );
 
-    vanity_key.edit_timestamp(initial_timestamp, &mut rng);
+    vanity_key.edit_timestamp(initial_timestamp);
 
     let mut hashdata = manually_prepare_sha1(vanity_key.hashdata());
 
@@ -181,7 +181,7 @@ fn main() -> anyhow::Result<()> {
             VanitySecretKey::new(ARGS.cipher_suite, ARGS.user_id.clone(), &mut rng);
 
         // Set the same initial timestamp for consistency
-        vanity_key_next.edit_timestamp(initial_timestamp, &mut rng);
+        vanity_key_next.edit_timestamp(initial_timestamp);
         let hashdata_next = manually_prepare_sha1(vanity_key_next.hashdata());
 
         debug!("Receive result from OpenCL thread");
@@ -192,7 +192,7 @@ fn main() -> anyhow::Result<()> {
         bar.inc(bench_size);
 
         if let Some(vanity_timestamp) = vanity_timestamp {
-            vanity_key.edit_timestamp(vanity_timestamp, &mut rng);
+            vanity_key.edit_timestamp(vanity_timestamp);
 
             if match &pattern {
                 Some(pattern) => vanity_key.check_pattern(pattern),

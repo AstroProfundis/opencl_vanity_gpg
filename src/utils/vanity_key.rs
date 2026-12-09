@@ -4,10 +4,10 @@ use log::{debug, info};
 use pgp::{
     composed::{key::SecretKeyParamsBuilder, KeyType},
     crypto::{ecc_curve::ECCCurve, hash::HashAlgorithm, sym::SymmetricKeyAlgorithm},
-    packet::KeyFlags,
+    packet::{PacketTrait, SignatureConfig, SubpacketData},
     ser::Serialize,
     types::{CompressionAlgorithm, KeyVersion, PublicKeyTrait, SecretKeyTrait},
-    Deserializable, SecretKey, SecretSubkey, SignedSecretKey, SubkeyParamsBuilder,
+    Deserializable, SignedSecretKey, SubkeyParamsBuilder,
 };
 use rand::{CryptoRng, Rng};
 use smallvec::smallvec;
@@ -28,6 +28,30 @@ fn build_secret_key_hashdata(secret_key: impl SecretKeyTrait) -> Vec<u8> {
     let packet_len = (hashdata.len() - 3) as u16;
     BigEndian::write_u16(&mut hashdata[1..3], packet_len);
     hashdata
+}
+
+/// Copy a self-signature config, pointing it at the (re-timestamped) signing key:
+/// the creation time and issuer subpackets are derived from the key and would be stale otherwise
+fn refresh_self_signature_config(
+    config: &SignatureConfig,
+    signing_key: &impl SecretKeyTrait,
+) -> SignatureConfig {
+    let mut config = config.clone();
+    for subpacket in config
+        .hashed_subpackets
+        .iter_mut()
+        .chain(config.unhashed_subpackets.iter_mut())
+    {
+        match &mut subpacket.data {
+            SubpacketData::SignatureCreationTime(time) => *time = *signing_key.created_at(),
+            SubpacketData::Issuer(key_id) => *key_id = signing_key.key_id(),
+            SubpacketData::IssuerFingerprint(fingerprint) => {
+                *fingerprint = signing_key.fingerprint()
+            }
+            _ => {}
+        }
+    }
+    config
 }
 
 pub struct VanitySecretKey {
@@ -117,7 +141,7 @@ impl VanitySecretKey {
         }
     }
 
-    pub fn edit_timestamp(&mut self, timestamp: u32, mut rng: impl Rng + CryptoRng) {
+    pub fn edit_timestamp(&mut self, timestamp: u32) {
         // RFC 9580 - OpenPGP
         // 4. Packet Syntax
         // https://datatracker.ietf.org/doc/html/rfc9580#name-packet-syntax
@@ -180,29 +204,27 @@ impl VanitySecretKey {
             packet_read_pos += size;
         }
 
-        // The signature of this key is invalid because only the timestamp is modified
-        let edited_key = SignedSecretKey::from_bytes(&secret_key_bytes[..]).unwrap();
+        // The self-signatures of this key are invalid because only the timestamp is modified
+        let mut edited_key = SignedSecretKey::from_bytes(&secret_key_bytes[..]).unwrap();
 
-        // Re-sign the key
-        let mut subkey_flags = KeyFlags::default();
-        subkey_flags.set_encrypt_storage(true);
-        subkey_flags.set_encrypt_comms(true);
-        self.secret_key = SecretKey::new(
-            edited_key.primary_key,
-            edited_key.details.as_unsigned(),
-            edited_key
-                .public_subkeys
-                .iter()
-                .map(|e| e.as_unsigned())
-                .collect(),
-            edited_key
-                .secret_subkeys
-                .iter()
-                .map(|e| SecretSubkey::new(e.key.clone(), subkey_flags))
-                .collect(),
-        )
-        .sign(&mut rng, String::new)
-        .unwrap();
+        // Re-sign with the signature creation time equal to the key creation time,
+        // since GnuPG rejects signatures that are older than the key they bind.
+        let primary_key = &edited_key.primary_key;
+        for user in &mut edited_key.details.users {
+            for sig in &mut user.signatures {
+                *sig = refresh_self_signature_config(&sig.config, primary_key)
+                    .sign_certification(primary_key, String::new, user.id.tag(), &user.id)
+                    .unwrap();
+            }
+        }
+        for subkey in &mut edited_key.secret_subkeys {
+            for sig in &mut subkey.signatures {
+                *sig = refresh_self_signature_config(&sig.config, primary_key)
+                    .sign_key_binding(primary_key, String::new, &subkey.key)
+                    .unwrap();
+            }
+        }
+        self.secret_key = edited_key;
     }
 
     pub fn hashdata(&self) -> Vec<u8> {
