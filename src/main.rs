@@ -146,7 +146,8 @@ fn main() -> anyhow::Result<()> {
     let (tx_result, rx_result) = channel::<Option<u32>>();
 
     let mut hashed = 0;
-    let mut start = Instant::now();
+    let run_start = Instant::now();
+    let mut start = run_start;
 
     let pro_que = ProQue::builder()
         .src(
@@ -244,7 +245,7 @@ fn main() -> anyhow::Result<()> {
         }
 
         if let Some(timeout) = ARGS.timeout {
-            if elapsed > timeout {
+            if run_start.elapsed().as_secs_f64() > timeout {
                 info!("Timeout!");
                 break;
             }
