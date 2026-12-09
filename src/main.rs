@@ -151,6 +151,10 @@ fn main() -> anyhow::Result<()> {
     let (tx_result, rx_result) = channel::<Option<u32>>();
 
     let mut hashed = 0;
+    // Across all hits, for refining the estimate
+    let mut total_hashed = 0;
+    let mut hits = 0;
+    let mut current_estimate = estimate;
     let run_start = Instant::now();
     let mut start = run_start;
 
@@ -185,7 +189,7 @@ fn main() -> anyhow::Result<()> {
         (dimension * iteration) as u64,
         ARGS.max_time_range.map(|x| x as u64).unwrap_or(u64::MAX),
     );
-    let bar = bars.add(init_progress_bar(estimate));
+    let bar = bars.add(init_progress_bar(current_estimate));
 
     loop {
         debug!("Send key to OpenCL thread");
@@ -210,7 +214,7 @@ fn main() -> anyhow::Result<()> {
             if patterns.is_empty() || vanity_key.check_pattern(&patterns) {
                 vanity_key.log_state();
 
-                match estimate {
+                match current_estimate {
                     Some(estimate) => info!(
                         "Hashed: {} ({:.02}x) Time: {:.02}s Speed: {} hash/s",
                         format_number(hashed as f64),
@@ -240,6 +244,18 @@ fn main() -> anyhow::Result<()> {
                     bar.finish();
                     bars.clear()?;
                     break;
+                }
+
+                total_hashed += hashed;
+                hits += 1;
+                current_estimate = refine_estimate(estimate, total_hashed, hits);
+                if let Some(refined) = current_estimate {
+                    info!(
+                        "Refined estimate: {} hashes per key ({} keys found)",
+                        format_number(refined),
+                        hits
+                    );
+                    bar.set_length(refined as u64);
                 }
 
                 hashed = 0;

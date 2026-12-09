@@ -117,3 +117,40 @@ pub fn format_number(v: impl Into<f64>) -> String {
         }
     }
 }
+
+/// Refine the expected hashes per hit from observed hits.
+///
+/// The theoretical estimate, if any, acts as one pseudo-observation, so the
+/// result starts at the prior and converges to the empirical mean as hits
+/// accumulate. Without a prior, the empirical mean is used once a hit is seen.
+pub fn refine_estimate(prior: Option<f64>, total_hashed: u64, hits: u64) -> Option<f64> {
+    match prior {
+        Some(prior) => Some((prior + total_hashed as f64) / (1 + hits) as f64),
+        None if hits > 0 => Some(total_hashed as f64 / hits as f64),
+        None => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refine_estimate_without_hits_keeps_prior() {
+        assert_eq!(refine_estimate(Some(100.0), 0, 0), Some(100.0));
+        assert_eq!(refine_estimate(None, 0, 0), None);
+    }
+
+    #[test]
+    fn refine_estimate_without_prior_uses_empirical_mean() {
+        assert_eq!(refine_estimate(None, 300, 2), Some(150.0));
+    }
+
+    #[test]
+    fn refine_estimate_blends_prior_with_observations() {
+        assert_eq!(refine_estimate(Some(100.0), 500, 3), Some(150.0));
+        // Prior weight shrinks as hits accumulate
+        let est = refine_estimate(Some(100.0), 200_000, 1_000).unwrap();
+        assert!((est - 199.9).abs() < 0.01);
+    }
+}
