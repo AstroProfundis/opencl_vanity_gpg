@@ -251,18 +251,11 @@ impl VanitySecretKey {
             .to_armored_string(pgp::ArmorOptions::default())?)
     }
 
-    pub fn check_pattern(&self, pattern: &HashPattern) -> bool {
-        if pattern.is_match(self.secret_key.fingerprint().as_bytes()) {
-            return true;
-        }
-
-        for subkey in &self.secret_key.secret_subkeys {
-            if pattern.is_match(subkey.fingerprint().as_bytes()) {
-                return true;
-            }
-        }
-
-        false
+    /// Whether the fingerprint of the key or any subkey matches any of the patterns
+    pub fn check_pattern(&self, patterns: &[HashPattern]) -> bool {
+        std::iter::once(self.secret_key.fingerprint())
+            .chain(self.secret_key.secret_subkeys.iter().map(|k| k.fingerprint()))
+            .any(|fp| patterns.iter().any(|p| p.is_match(fp.as_bytes())))
     }
 
     pub fn log_state(&self) {

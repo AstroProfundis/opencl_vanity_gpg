@@ -22,6 +22,7 @@ pub struct Args {
     pub user_id: String,
 
     /// A pattern less than 40 chars for matching fingerprints
+    /// Can be given multiple times to match any of the patterns
     /// > Format:
     /// * 0-9A-F are fixed, G-Z are wildcards
     /// * Other chars will be ignored
@@ -29,11 +30,12 @@ pub struct Args {
     /// > Example:
     /// * 11XXXX** may output a fingerprint ends with 11222234 or 11AAAABF
     /// * 11XXYYZZ may output a fingerprint ends with 11223344 or 11AABBCC
+    /// * -p 1111 -p 2222 may output a fingerprint ends with 1111 or 2222
     #[arg(short, long, verbatim_doc_comment)]
-    pub pattern: Option<String>,
+    pub pattern: Vec<String>,
 
     /// OpenCL kernel function for uint h[5] for matching fingerprints
-    /// Ignore the pattern and no estimate is given if this has been set
+    /// Ignore the patterns and no estimate is given if this has been set
     /// > Example:
     /// * (h[4] & 0xFFFF)     == 0x1234     outputs a fingerprint ends with 1234
     /// * (h[0] & 0xFFFF0000) == 0xABCD0000 outputs a fingerprint starts with ABCD
@@ -101,7 +103,7 @@ impl Default for Args {
         Self {
             cipher_suite: CipherSuite::Ed25519,
             user_id: String::from("Dummy <dummy@example.com>"),
-            pattern: Some(String::from("XXXYYYZZZWWW")),
+            pattern: vec![String::from("XXXYYYZZZWWW")],
             filter: None,
             output: None,
             device: None,

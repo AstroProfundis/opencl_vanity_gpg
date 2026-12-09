@@ -84,17 +84,24 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let pattern = match &ARGS.pattern {
-        Some(pattern) => Some(HashPattern::from_str(pattern)?),
-        None => None,
-    };
+    let patterns = ARGS
+        .pattern
+        .iter()
+        .map(|p| HashPattern::from_str(p))
+        .collect::<anyhow::Result<Vec<_>>>()?;
 
     let (filter, estimate) = match &ARGS.filter {
         Some(filter) => (filter.clone(), None),
-        None => match &pattern {
-            Some(p) => (p.filter.clone(), Some(p.possibliity)),
-            None => bail!("No filter or pattern given"),
-        },
+        None if patterns.is_empty() => bail!("No filter or pattern given"),
+        None => (
+            patterns
+                .iter()
+                .map(|p| format!("({})", p.filter))
+                .collect::<Vec<_>>()
+                .join(" || "),
+            // Expected tries of matching any pattern: 1 / sum(1 / tries_i)
+            Some(1.0 / patterns.iter().map(|p| 1.0 / p.possibliity).sum::<f64>()),
+        ),
     };
     debug!("Filter: {filter}");
 
@@ -194,10 +201,7 @@ fn main() -> anyhow::Result<()> {
         if let Some(vanity_timestamp) = vanity_timestamp {
             vanity_key.edit_timestamp(vanity_timestamp);
 
-            if match &pattern {
-                Some(pattern) => vanity_key.check_pattern(pattern),
-                None => true,
-            } {
+            if patterns.is_empty() || vanity_key.check_pattern(&patterns) {
                 vanity_key.log_state();
 
                 match estimate {
