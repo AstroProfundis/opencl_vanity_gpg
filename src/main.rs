@@ -84,6 +84,11 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    if let Some(output_dir) = ARGS.output.as_ref().filter(|dir| !Path::new(dir).exists()) {
+        warn!("Output directory does not exist, creating it: {output_dir}");
+        fs::create_dir_all(output_dir)?;
+    }
+
     let patterns = ARGS
         .pattern
         .iter()
@@ -228,8 +233,7 @@ fn main() -> anyhow::Result<()> {
                             hex::encode_upper(vanity_key.secret_key.fingerprint().as_bytes())
                         )),
                         vanity_key.to_armored_string()?,
-                    )
-                    .unwrap();
+                    )?;
                 }
 
                 if ARGS.oneshot {
