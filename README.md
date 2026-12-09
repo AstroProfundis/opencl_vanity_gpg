@@ -59,7 +59,8 @@ Options:
   -o, --output <OUTPUT>
           The dir where the vanity keys are saved
   -d, --device <DEVICE>
-          Device ID to use
+          Device ID to use, see --list-device
+          Can be given multiple times to use multiple devices
   -t, --thread <THREAD>
           Adjust it to maximum your device's usage
   -i, --iteration <ITERATION>

@@ -46,9 +46,10 @@ pub struct Args {
     #[arg(short, long)]
     pub output: Option<String>,
 
-    /// Device ID to use
-    #[arg(short, long)]
-    pub device: Option<usize>,
+    /// Device ID to use, see --list-device
+    /// Can be given multiple times to use multiple devices
+    #[arg(short, long, verbatim_doc_comment)]
+    pub device: Vec<usize>,
 
     /// Adjust it to maximum your device's usage
     #[arg(short, long)]
@@ -106,7 +107,7 @@ impl Default for Args {
             pattern: vec![String::from("XXXYYYZZZWWW")],
             filter: None,
             output: None,
-            device: None,
+            device: vec![],
             thread: None,
             iteration: 512,
             timeout: None,
