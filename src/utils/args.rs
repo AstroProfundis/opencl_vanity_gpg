@@ -1,5 +1,5 @@
 use clap::{Parser, ValueEnum};
-use std::sync::LazyLock;
+use std::{num::NonZeroUsize, sync::LazyLock};
 
 pub static ARGS: LazyLock<Args> = LazyLock::new(if cfg!(debug_assertions) {
     Args::default
@@ -59,6 +59,11 @@ pub struct Args {
     #[arg(short, long, default_value_t = 1 << 9)]
     pub iteration: usize,
 
+    /// Number of CPU threads generating keys for the devices
+    /// Defaults to half of the logical CPUs, at least 1
+    #[arg(long, verbatim_doc_comment)]
+    pub cpu_threads: Option<NonZeroUsize>,
+
     /// Exit after a specified time in seconds
     #[arg(long)]
     pub timeout: Option<f64>,
@@ -110,6 +115,7 @@ impl Default for Args {
             device: vec![],
             thread: None,
             iteration: 512,
+            cpu_threads: None,
             timeout: None,
             oneshot: true,
             no_progress: true,

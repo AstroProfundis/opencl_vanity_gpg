@@ -5,6 +5,7 @@ use pgp::types::KeyDetails as _;
 use rand::thread_rng;
 use std::{
     fs,
+    num::NonZeroUsize,
     path::Path,
     str::FromStr,
     sync::{mpsc::*, LazyLock},
@@ -143,9 +144,13 @@ fn main() -> anyhow::Result<()> {
         .map(|(i, device)| Worker::new(i, device, &filter, words_per_key))
         .collect::<anyhow::Result<Vec<_>>>()?;
 
-    // Leave one core for driving the devices; keep a second batch ready for every worker
-    let pool_threads =
-        thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1));
+    // Half of the logical CPUs roughly matches the physical cores with SMT: key generation
+    // gains little from sibling threads, while every busy thread adds to the power draw
+    let pool_threads = ARGS.cpu_threads.map_or_else(
+        || thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1)),
+        NonZeroUsize::get,
+    );
+    // Keep a second batch ready for every worker
     let pool_capacity = 2 * workers.iter().map(|w| w.shape.keys).sum::<usize>();
     info!("Generating keys on {pool_threads} threads");
     let pool = spawn_key_pool(
