@@ -42,6 +42,7 @@ pub struct Args {
     /// * lag-1: adjacent equal digits, e.g. runs like AAAA
     /// * lag-2: equal digits two apart, e.g. ABABAB
     /// * coincidences: equal digit pairs anywhere, i.e. few distinct digits used
+    /// * tail-1..8: last digits repeating with that period, e.g. ...AAAA or ...739739
     #[arg(long, verbatim_doc_comment)]
     pub min_rarity: Option<f64>,
 

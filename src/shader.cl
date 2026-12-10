@@ -8,7 +8,7 @@
 #endif
 
 // Rarity statistics over the 40 hex digits of h, see src/utils/rarity.rs.
-// Both avoid indexing private arrays with data, which would spill to scratch memory.
+// They avoid indexing private arrays with data, which would spill to scratch memory.
 
 // Number of digits equal to the digit `lag` places after them
 inline uint equal_digits(const uint h[5], const uint lag) {
@@ -28,6 +28,31 @@ inline uint equal_digits(const uint h[5], const uint lag) {
         count += popcount(zero);
     }
     return count;
+}
+
+// Number of the last digits equal to the digit `lag` places before them, without a break.
+// lag is at most 8. Almost every hash breaks off in h[4], so the loop rarely goes on.
+inline uint tail_equal_digits(const uint h[5], const uint lag) {
+    uint run = 0;
+    #pragma unroll
+    for (uint k = 0; k < 5; k++) {
+        const uint i = 4 - k;
+        // Line up every digit with the one `lag` places later, as in equal_digits
+        uint next = 4 * lag < 32 ? h[i] << (4 * lag) : 0;
+        if (i < 4) next |= h[i + 1] >> (32 - 4 * lag);
+        uint t = h[i] ^ next;
+        t |= t >> 2;
+        t |= t >> 1;
+        // Bit 0 of each nibble is set where the digits are equal, every other bit is set
+        uint f = ~t | 0xEEEEEEEE;
+        // The last `lag` digits have no partner: count them as equal, taken off below
+        if (i == 4) f |= 4 * lag < 32 ? (1u << (4 * lag)) - 1 : 0xFFFFFFFF;
+        // Trailing ones of f, 4 for each equal digit from the end of the word
+        const uint equal = popcount(f & ~(f + 1)) / 4;
+        run += equal;
+        if (equal < 8) break;
+    }
+    return run - lag;
 }
 
 // Number of equal pairs among all digits: sum of C(count, 2) over the 16 values

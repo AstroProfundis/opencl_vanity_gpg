@@ -59,6 +59,7 @@ Options:
           * lag-1: adjacent equal digits, e.g. runs like AAAA
           * lag-2: equal digits two apart, e.g. ABABAB
           * coincidences: equal digit pairs anywhere, i.e. few distinct digits used
+          * tail-1..8: last digits repeating with that period, e.g. ...AAAA or ...739739
   -f, --filter <FILTER>
           OpenCL kernel function for uint h[5] for matching fingerprints
           Ignore the patterns and min rarity, and no estimate is given if this has been set
@@ -136,13 +137,14 @@ Aw==
 
 一个 Curve25519 的密钥由用来签名和认证的 Ed25519 主密钥和用来加密的 Cv25519 子密钥组成。VanityGPG [只能生成主密钥为“靓号”的密钥](https://github.com/RedL0tus/VanityGPG/issues/5)，而这个项目也可以生成子密钥为“靓号”的密钥（只需要添加参数 `-c cv25519` 即可）。对于其他 NISP P-\*\*\* 的椭圆曲线的密钥也是类似的。`ed25519-rfc9580` 和 `x25519-rfc9580` 使用 RFC 9580 原生的 Ed25519/X25519 算法，“靓号”分别在主密钥和子密钥上，目前 GnuPG 2.4 无法导入这类密钥，适用于 Sequoia 等支持 RFC 9580 的实现。
 
-`--min-rarity` 让不匹配任何 pattern、但整个指纹足够规律的密钥也能命中，可以单独使用，也可以和 `-p` 同时使用。稀有度的单位是“固定 hex 位数”，即均匀随机的 40 位指纹达到同等规律程度的概率是 16 的负多少次方，例如 8 和匹配 8 位固定字符一样难。程序统计三种规律，并取其中最稀有的一项：
+`--min-rarity` 让不匹配任何 pattern、但整个指纹足够规律的密钥也能命中，可以单独使用，也可以和 `-p` 同时使用。稀有度的单位是“固定 hex 位数”，即均匀随机的 40 位指纹达到同等规律程度的概率是 16 的负多少次方，例如 8 和匹配 8 位固定字符一样难。程序统计以下几种规律，并取其中最稀有的一项：
 
 - 相邻位相等的个数（如 `AAAA`），服从 Binomial(39, 1/16)；
 - 间隔一位相等的个数（如 `ABAB`），服从 Binomial(38, 1/16)；
-- 任意两位相等的对数，即重合指数（index of coincidence），只用到少数几种字符时会很高，对应字符分布的 Rényi-2 熵低。
+- 任意两位相等的对数，即重合指数（index of coincidence），只用到少数几种字符时会很高，对应字符分布的 Rényi-2 熵低；
+- 结尾按周期 p（1 到 8）连续重复的长度（如 `…AAAA`、`…739739739`），即末尾有多少位依次等于其前 p 位的字符，长度 ≥ t 的概率恰为 16^-t。前三项统计整个指纹，看不到只出现在结尾的周期结构。
 
-每项的阈值都按精确尾概率换算。三项任一达标即命中，所以实际命中概率不超过三项尾概率之和，进度条的预估也按这个和计算。阈值低于 8 时命中会比较频繁，而每次命中都要在 CPU 上构造并签名完整密钥。启用后 GPU 每次哈希多出约两百次整数运算，对 ed25519 这类单个 SHA-1 块的密钥影响最明显。
+每项的阈值都按精确尾概率换算。任一项达标即命中，所以实际命中概率不超过各项尾概率之和，进度条的预估也按这个和计算。阈值低于 8 时命中会比较频繁，而每次命中都要在 CPU 上构造并签名完整密钥。启用后 GPU 每次哈希多出约三百次整数运算（尾部周期项几乎总在最后一个字内结束），对 ed25519 这类单个 SHA-1 块的密钥影响最明显。
 
 # 性能对比
 
