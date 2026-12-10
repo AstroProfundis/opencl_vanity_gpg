@@ -1,8 +1,7 @@
 use anyhow::bail;
 use log::*;
 use ocl::{Buffer, Device, Platform, ProQue};
-use pgp::types::PublicKeyTrait;
-use rand::rngs::ThreadRng;
+use pgp::types::KeyDetails as _;
 use rand::thread_rng;
 use std::{
     fs,
@@ -132,19 +131,10 @@ fn main() -> anyhow::Result<()> {
     );
 
     // Build every worker before starting any, so a bad device or filter fails fast
-    let mut rng = thread_rng();
     let workers = devices
         .into_iter()
         .enumerate()
-        .map(|(i, device)| {
-            Worker::new(
-                i,
-                device,
-                &filter,
-                new_vanity_key(&mut rng, initial_timestamp),
-                initial_timestamp,
-            )
-        })
+        .map(|(i, device)| Worker::new(i, device, &filter, initial_timestamp))
         .collect::<anyhow::Result<Vec<_>>>()?;
 
     let (tx, rx) = channel::<Event>();
@@ -231,7 +221,7 @@ fn main() -> anyhow::Result<()> {
             fs::write(
                 Path::new(output_dir).join(format!(
                     "{}-sec.asc",
-                    hex::encode_upper(vanity_key.secret_key.fingerprint().as_bytes())
+                    hex::encode_upper(vanity_key.secret_key.primary_key.fingerprint().as_bytes())
                 )),
                 vanity_key.to_armored_string()?,
             )?;
@@ -263,16 +253,10 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn new_vanity_key(rng: &mut ThreadRng, timestamp: u32) -> VanitySecretKey {
-    let mut vanity_key = VanitySecretKey::new(ARGS.cipher_suite, ARGS.user_id.clone(), rng);
-    vanity_key.edit_timestamp(timestamp);
-    vanity_key
-}
-
 enum Event {
     /// Number of hashes tried in a finished batch
     Progress(u64),
-    /// A key whose timestamp has been set to the one the device matched
+    /// A key built around the creation time the device matched
     Hit(Box<VanitySecretKey>),
 }
 
@@ -281,7 +265,7 @@ struct Worker {
     id: usize,
     pro_que: ProQue,
     batch_size: u64,
-    vanity_key: VanitySecretKey,
+    candidate: KeyCandidate,
     initial_timestamp: u32,
 }
 
@@ -290,7 +274,6 @@ impl Worker {
         id: usize,
         device: Device,
         filter: &str,
-        vanity_key: VanitySecretKey,
         initial_timestamp: u32,
     ) -> anyhow::Result<Self> {
         info!("Worker #{id} using device: {}", device.name()?);
@@ -307,7 +290,8 @@ impl Worker {
             },
         };
 
-        let chunk = manually_prepare_sha1(vanity_key.hashdata()).len() / 16;
+        let candidate = KeyCandidate::new(ARGS.cipher_suite, thread_rng())?;
+        let chunk = manually_prepare_sha1(candidate.hashdata(initial_timestamp)).len() / 16;
         let pro_que = ProQue::builder()
             .src(
                 std::include_str!("shader.cl").replace(
@@ -336,7 +320,7 @@ impl Worker {
             id,
             pro_que,
             batch_size,
-            vanity_key,
+            candidate,
             initial_timestamp,
         })
     }
@@ -347,12 +331,12 @@ impl Worker {
             id,
             pro_que,
             batch_size,
-            mut vanity_key,
+            mut candidate,
             initial_timestamp,
         } = self;
         let mut rng = thread_rng();
 
-        let mut hashdata = manually_prepare_sha1(vanity_key.hashdata());
+        let mut hashdata = manually_prepare_sha1(candidate.hashdata(initial_timestamp));
         let buffer_hashdata = Buffer::<u32>::builder()
             .queue(pro_que.queue().clone())
             .len(hashdata.len())
@@ -379,8 +363,8 @@ impl Worker {
             }
 
             // Generate the next key on the CPU while the device is busy
-            let vanity_key_next = new_vanity_key(&mut rng, initial_timestamp);
-            let hashdata_next = manually_prepare_sha1(vanity_key_next.hashdata());
+            let candidate_next = KeyCandidate::new(ARGS.cipher_suite, &mut rng)?;
+            let hashdata_next = manually_prepare_sha1(candidate_next.hashdata(initial_timestamp));
 
             // Blocking read: waits for the kernel on the in-order queue
             buffer_result.read(&mut result[..]).enq()?;
@@ -389,13 +373,13 @@ impl Worker {
                 return Ok(());
             }
             if result[0] != 0 {
-                vanity_key.edit_timestamp(result[0]);
+                let vanity_key = candidate.finalize(result[0], &ARGS.user_id, &mut rng)?;
                 if tx.send(Event::Hit(Box::new(vanity_key))).is_err() {
                     return Ok(());
                 }
             }
 
-            vanity_key = vanity_key_next;
+            candidate = candidate_next;
             hashdata = hashdata_next;
         }
     }
