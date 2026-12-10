@@ -36,8 +36,17 @@ pub struct Args {
     #[arg(short, long, verbatim_doc_comment)]
     pub pattern: Vec<String>,
 
+    /// Also accept fingerprints at least this rare, whether or not they match a pattern
+    /// Rarity is in hex digits: 8 is as unlikely as a pattern of 8 fixed digits
+    /// It is the most unlikely of these regularities over all 40 digits:
+    /// * lag-1: adjacent equal digits, e.g. runs like AAAA
+    /// * lag-2: equal digits two apart, e.g. ABABAB
+    /// * coincidences: equal digit pairs anywhere, i.e. few distinct digits used
+    #[arg(long, verbatim_doc_comment)]
+    pub min_rarity: Option<f64>,
+
     /// OpenCL kernel function for uint h[5] for matching fingerprints
-    /// Ignore the patterns and no estimate is given if this has been set
+    /// Ignore the patterns and min rarity, and no estimate is given if this has been set
     /// > Example:
     /// * (h[4] & 0xFFFF)     == 0x1234     outputs a fingerprint ends with 1234
     /// * (h[0] & 0xFFFF0000) == 0xABCD0000 outputs a fingerprint starts with ABCD
@@ -112,6 +121,7 @@ impl Default for Args {
             cipher_suite: CipherSuite::Ed25519,
             user_id: String::from("Dummy <dummy@example.com>"),
             pattern: vec![String::from("XXXYYYZZZWWW")],
+            min_rarity: None,
             filter: None,
             output: None,
             device: vec![],

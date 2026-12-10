@@ -9,8 +9,8 @@ use pgp::{
     },
     ser::Serialize,
     types::{
-        CompressionAlgorithm, KeyDetails as _, KeyVersion, Password, PublicParams, SecretParams,
-        Timestamp,
+        CompressionAlgorithm, Fingerprint, KeyDetails as _, KeyVersion, Password, PublicParams,
+        SecretParams, Timestamp,
     },
 };
 use rand::{CryptoRng, Rng};
@@ -18,7 +18,7 @@ use smallvec::smallvec;
 
 use crate::ARGS;
 
-use super::{format_timestamp, CipherSuite, HashPattern};
+use super::{format_timestamp, CipherSuite, HashPattern, RarityFilter};
 
 impl CipherSuite {
     fn primary_key_type(self) -> KeyType {
@@ -272,16 +272,25 @@ impl VanitySecretKey {
         Ok(self.secret_key.to_armored_string(ArmorOptions::default())?)
     }
 
+    /// Fingerprints of the key and its subkeys
+    pub fn fingerprints(&self) -> impl Iterator<Item = Fingerprint> + '_ {
+        std::iter::once(self.secret_key.primary_key.fingerprint()).chain(
+            self.secret_key
+                .secret_subkeys
+                .iter()
+                .map(|k| k.key.fingerprint()),
+        )
+    }
+
     /// Whether the fingerprint of the key or any subkey matches any of the patterns
     pub fn check_pattern(&self, patterns: &[HashPattern]) -> bool {
-        std::iter::once(self.secret_key.primary_key.fingerprint())
-            .chain(
-                self.secret_key
-                    .secret_subkeys
-                    .iter()
-                    .map(|k| k.key.fingerprint()),
-            )
+        self.fingerprints()
             .any(|fp| patterns.iter().any(|p| p.is_match(fp.as_bytes())))
+    }
+
+    /// Whether the fingerprint of the key or any subkey is rare enough
+    pub fn check_rarity(&self, rarity: &RarityFilter) -> bool {
+        self.fingerprints().any(|fp| rarity.is_match(fp.as_bytes()))
     }
 
     pub fn log_state(&self) {

@@ -85,17 +85,38 @@ fn main() -> anyhow::Result<()> {
         .map(|p| HashPattern::from_str(p))
         .collect::<anyhow::Result<Vec<_>>>()?;
 
+    // A custom filter replaces the rarity filter as it does the patterns
+    let rarity = match ARGS.min_rarity.filter(|_| ARGS.filter.is_none()) {
+        Some(min_rarity) => {
+            let rarity = RarityFilter::new(min_rarity)?;
+            if min_rarity < 8.0 {
+                warn!("Min rarity below 8 may hit often, and every hit costs CPU time to build the key");
+            }
+            info!("Rarity filter: {rarity}");
+            Some(rarity)
+        }
+        None => None,
+    };
+
     let (filter, estimate) = match &ARGS.filter {
         Some(filter) => (filter.clone(), None),
-        None if patterns.is_empty() => bail!("No filter or pattern given"),
+        None if patterns.is_empty() && rarity.is_none() => {
+            bail!("No filter, pattern or min rarity given")
+        }
         None => (
             patterns
                 .iter()
-                .map(|p| format!("({})", p.filter))
+                .map(|p| p.filter.clone())
+                .chain(rarity.as_ref().map(RarityFilter::filter))
+                .map(|f| format!("({f})"))
                 .collect::<Vec<_>>()
                 .join(" || "),
-            // Expected tries of matching any pattern: 1 / sum(1 / tries_i)
-            Some(1.0 / patterns.iter().map(|p| 1.0 / p.possibliity).sum::<f64>()),
+            // Expected tries of matching anything: 1 / sum(chance_i), where the
+            // rarity chance is an upper bound, so the estimate errs on the low side
+            Some(
+                1.0 / (patterns.iter().map(|p| 1.0 / p.possibliity).sum::<f64>()
+                    + rarity.as_ref().map_or(0.0, RarityFilter::probability)),
+            ),
         ),
     };
     debug!("Filter: {filter}");
@@ -213,7 +234,11 @@ fn main() -> anyhow::Result<()> {
             Event::Hit(vanity_key) => vanity_key,
         };
 
-        if !(patterns.is_empty() || vanity_key.check_pattern(&patterns)) {
+        let accepted = (patterns.is_empty() && rarity.is_none())
+            || vanity_key.check_pattern(&patterns)
+            || rarity.as_ref().is_some_and(|r| vanity_key.check_rarity(r));
+        if !accepted {
+            debug!("Device hit failed host verification");
             continue;
         }
 
@@ -222,6 +247,13 @@ fn main() -> anyhow::Result<()> {
         // per-hit window near empty, so the speed is taken over the whole run
         let speed = (total_hashed + hashed) as f64 / run_start.elapsed().as_secs_f64();
         vanity_key.log_state();
+        if let Some(ref rarity) = rarity {
+            for (i, fp) in vanity_key.fingerprints().enumerate() {
+                if let Some(measured) = rarity.measure(fp.as_bytes()) {
+                    info!("Rarity #{i}: {measured}");
+                }
+            }
+        }
 
         match current_estimate {
             Some(estimate) => info!(

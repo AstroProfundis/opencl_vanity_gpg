@@ -2,6 +2,7 @@ mod args;
 mod device;
 mod key_pool;
 mod pattern;
+mod rarity;
 mod vanity_key;
 
 use std::fmt::Write;
@@ -12,6 +13,7 @@ use indicatif::*;
 use indicatif_log_bridge::LogWrapper;
 pub use key_pool::{spawn_key_pool, PreparedCandidate};
 pub use pattern::HashPattern;
+pub use rarity::RarityFilter;
 pub use vanity_key::{KeyCandidate, VanitySecretKey};
 
 /// Do SHA-1 padding manually
