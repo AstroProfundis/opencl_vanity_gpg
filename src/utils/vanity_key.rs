@@ -30,6 +30,7 @@ impl CipherSuite {
             CipherSuite::RSA2048 => KeyType::Rsa(2048),
             CipherSuite::RSA3072 => KeyType::Rsa(3072),
             CipherSuite::RSA4096 => KeyType::Rsa(4096),
+            CipherSuite::Ed25519Rfc9580 | CipherSuite::X25519Rfc9580 => KeyType::Ed25519,
         }
     }
 
@@ -41,6 +42,7 @@ impl CipherSuite {
             CipherSuite::EcdsaP256 | CipherSuite::EcdhP256 => Some(KeyType::ECDH(ECCCurve::P256)),
             CipherSuite::EcdsaP384 | CipherSuite::EcdhP384 => Some(KeyType::ECDH(ECCCurve::P384)),
             CipherSuite::EcdsaP521 | CipherSuite::EcdhP521 => Some(KeyType::ECDH(ECCCurve::P521)),
+            CipherSuite::Ed25519Rfc9580 | CipherSuite::X25519Rfc9580 => Some(KeyType::X25519),
             CipherSuite::RSA2048 | CipherSuite::RSA3072 | CipherSuite::RSA4096 => None,
         }
     }
@@ -53,6 +55,7 @@ impl CipherSuite {
                 | CipherSuite::EcdhP256
                 | CipherSuite::EcdhP384
                 | CipherSuite::EcdhP521
+                | CipherSuite::X25519Rfc9580
         )
     }
 }
@@ -313,6 +316,7 @@ impl VanitySecretKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pgp::composed::Deserializable;
     use sha1::{Digest, Sha1};
 
     fn assert_finalized_key_matches_hashdata(cipher_suite: CipherSuite) {
@@ -350,17 +354,24 @@ mod tests {
             assert_eq!(signature.created().map(Timestamp::as_secs), Some(timestamp));
         }
         key.secret_key.verify_bindings().unwrap();
+
+        // The armored output must parse back to the same, still valid key
+        let (parsed, _) = SignedSecretKey::from_string(&key.to_armored_string().unwrap()).unwrap();
+        parsed.verify_bindings().unwrap();
+        assert_eq!(parsed, key.secret_key);
     }
 
     #[test]
     fn primary_key_fingerprint_matches_hashdata() {
         assert_finalized_key_matches_hashdata(CipherSuite::Ed25519);
         assert_finalized_key_matches_hashdata(CipherSuite::EcdsaP256);
+        assert_finalized_key_matches_hashdata(CipherSuite::Ed25519Rfc9580);
     }
 
     #[test]
     fn subkey_fingerprint_matches_hashdata() {
         assert_finalized_key_matches_hashdata(CipherSuite::Cv25519);
         assert_finalized_key_matches_hashdata(CipherSuite::EcdhP384);
+        assert_finalized_key_matches_hashdata(CipherSuite::X25519Rfc9580);
     }
 }

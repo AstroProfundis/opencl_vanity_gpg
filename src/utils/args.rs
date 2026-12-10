@@ -11,8 +11,10 @@ pub static ARGS: LazyLock<Args> = LazyLock::new(if cfg!(debug_assertions) {
 #[command(version, about, long_about = None)]
 pub struct Args {
     /// Cipher suite of the vanity key
-    /// ed25519, ecdsa-****, rsa**** => Primary key
-    /// cv25519,  ecdh-****          => Subkey
+    /// ed25519, ecdsa-****, rsa****, ed25519-rfc9580 => Primary key
+    /// cv25519,  ecdh-****,          x25519-rfc9580  => Subkey
+    /// *-rfc9580 use the native RFC 9580 algorithms, which GnuPG 2.4 cannot import:
+    /// they are for Sequoia, RNP, GopenPGP and other RFC 9580 implementations.
     /// Use gpg CLI for further editing of the key.
     #[arg(short, long, default_value_t, value_enum, verbatim_doc_comment)]
     pub cipher_suite: CipherSuite,
@@ -144,4 +146,6 @@ pub enum CipherSuite {
     EcdsaP256,
     EcdsaP384,
     EcdsaP521,
+    Ed25519Rfc9580,
+    X25519Rfc9580,
 }
