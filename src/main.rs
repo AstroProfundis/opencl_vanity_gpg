@@ -1,4 +1,4 @@
-use anyhow::bail;
+use anyhow::{bail, Context};
 use log::*;
 use ocl::{Buffer, Device, Platform, ProQue};
 use pgp::types::KeyDetails as _;
@@ -130,25 +130,46 @@ fn main() -> anyhow::Result<()> {
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
     );
 
+    // Every key of a cipher suite pads to the same length, so one sample sizes the kernel
+    let words_per_key = manually_prepare_sha1(
+        KeyCandidate::new(ARGS.cipher_suite, thread_rng())?.hashdata(initial_timestamp),
+    )
+    .len();
+
     // Build every worker before starting any, so a bad device or filter fails fast
     let workers = devices
         .into_iter()
         .enumerate()
-        .map(|(i, device)| Worker::new(i, device, &filter, initial_timestamp))
+        .map(|(i, device)| Worker::new(i, device, &filter, words_per_key))
         .collect::<anyhow::Result<Vec<_>>>()?;
+
+    // Leave one core for driving the devices; keep a second batch ready for every worker
+    let pool_threads =
+        thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1));
+    let pool_capacity = 2 * workers.iter().map(|w| w.shape.keys).sum::<usize>();
+    info!("Generating keys on {pool_threads} threads");
+    let pool = spawn_key_pool(
+        ARGS.cipher_suite,
+        initial_timestamp,
+        pool_threads,
+        pool_capacity,
+    );
 
     let (tx, rx) = channel::<Event>();
     for worker in workers {
         let tx = tx.clone();
+        let pool = pool.clone();
         thread::spawn(move || {
             let id = worker.id;
-            if let Err(e) = worker.run(tx) {
+            if let Err(e) = worker.run(tx, pool) {
                 error!("Worker #{id} stopped: {e:#}");
             }
         });
     }
     // Only workers hold senders now, so recv fails once all of them are gone
     drop(tx);
+    // Likewise the key pool stops once all workers are gone
+    drop(pool);
 
     let mut hashed = 0;
     // Across all hits, for refining the estimate
@@ -260,22 +281,16 @@ enum Event {
     Hit(Box<VanitySecretKey>),
 }
 
-/// Searches on one device with its own key stream, independent of other workers
+/// Searches on one device, taking keys from the shared key pool
 struct Worker {
     id: usize,
     pro_que: ProQue,
-    batch_size: u64,
-    candidate: KeyCandidate,
-    initial_timestamp: u32,
+    shape: LaunchShape,
+    words_per_key: usize,
 }
 
 impl Worker {
-    fn new(
-        id: usize,
-        device: Device,
-        filter: &str,
-        initial_timestamp: u32,
-    ) -> anyhow::Result<Self> {
+    fn new(id: usize, device: Device, filter: &str, words_per_key: usize) -> anyhow::Result<Self> {
         info!("Worker #{id} using device: {}", device.name()?);
 
         let dimension = match ARGS.thread {
@@ -290,8 +305,15 @@ impl Worker {
             },
         };
 
-        let candidate = KeyCandidate::new(ARGS.cipher_suite, thread_rng())?;
-        let chunk = manually_prepare_sha1(candidate.hashdata(initial_timestamp)).len() / 16;
+        let shape = launch_shape(dimension, ARGS.iteration, ARGS.max_time_range);
+        if shape.keys > 1 {
+            info!(
+                "Worker #{id} searching {} keys per launch with {} threads each",
+                shape.keys, shape.threads_per_key
+            );
+        }
+
+        let chunk = words_per_key / 16;
         let pro_que = ProQue::builder()
             .src(
                 std::include_str!("shader.cl").replace(
@@ -308,42 +330,59 @@ impl Worker {
                 ),
             )
             .device(device)
-            .dims(dimension)
+            .dims((shape.threads_per_key, shape.keys))
             .build()?;
-
-        let batch_size = std::cmp::min(
-            (dimension * ARGS.iteration) as u64,
-            ARGS.max_time_range.map(|x| x as u64).unwrap_or(u64::MAX),
-        );
 
         Ok(Self {
             id,
             pro_que,
-            batch_size,
-            candidate,
-            initial_timestamp,
+            shape,
+            words_per_key,
         })
     }
 
+    /// Take the keys for one launch from the pool, with their data laid out back to back
+    fn take_batch(
+        &self,
+        pool: &crossbeam_channel::Receiver<PreparedCandidate>,
+    ) -> anyhow::Result<(Vec<KeyCandidate>, Vec<u32>)> {
+        let mut candidates = Vec::with_capacity(self.shape.keys);
+        let mut hashdata = Vec::with_capacity(self.shape.keys * self.words_per_key);
+        while candidates.len() < self.shape.keys {
+            let prepared = pool.recv().context("key pool stopped")?;
+            if prepared.hashdata.len() != self.words_per_key {
+                warn!(
+                    "Skipping a key padded to {} words instead of {}",
+                    prepared.hashdata.len(),
+                    self.words_per_key
+                );
+                continue;
+            }
+            hashdata.extend_from_slice(&prepared.hashdata);
+            candidates.push(prepared.candidate);
+        }
+        Ok((candidates, hashdata))
+    }
+
     /// Returns Ok when the receiver is gone, i.e. the main thread is exiting
-    fn run(self, tx: Sender<Event>) -> anyhow::Result<()> {
-        let Self {
-            id,
-            pro_que,
-            batch_size,
-            mut candidate,
-            initial_timestamp,
-        } = self;
+    fn run(
+        self,
+        tx: Sender<Event>,
+        pool: crossbeam_channel::Receiver<PreparedCandidate>,
+    ) -> anyhow::Result<()> {
+        let id = self.id;
+        let pro_que = &self.pro_que;
+        let batch_size = self.shape.keys as u64 * self.shape.hashes_per_key;
         let mut rng = thread_rng();
 
-        let mut hashdata = manually_prepare_sha1(candidate.hashdata(initial_timestamp));
+        let (mut candidates, mut hashdata) = self.take_batch(&pool)?;
         let buffer_hashdata = Buffer::<u32>::builder()
             .queue(pro_que.queue().clone())
             .len(hashdata.len())
             .build()?;
         let buffer_result = Buffer::<u32>::builder()
             .queue(pro_que.queue().clone())
-            .len(1)
+            .len(self.shape.keys)
             .build()?;
         let kernel = pro_que
             .kernel_builder("vanity_sha1")
@@ -352,7 +391,7 @@ impl Worker {
             .arg(ARGS.iteration as u64)
             .arg(ARGS.max_time_range.unwrap_or(0))
             .build()?;
-        let mut result = [0u32];
+        let mut results = vec![0u32; self.shape.keys];
 
         debug!("Worker #{id} ready");
         loop {
@@ -362,24 +401,26 @@ impl Worker {
                 kernel.enq()?;
             }
 
-            // Generate the next key on the CPU while the device is busy
-            let candidate_next = KeyCandidate::new(ARGS.cipher_suite, &mut rng)?;
-            let hashdata_next = manually_prepare_sha1(candidate_next.hashdata(initial_timestamp));
+            // Collect the next keys while the device is busy
+            let (candidates_next, hashdata_next) = self.take_batch(&pool)?;
 
             // Blocking read: waits for the kernel on the in-order queue
-            buffer_result.read(&mut result[..]).enq()?;
+            buffer_result.read(&mut results[..]).enq()?;
 
             if tx.send(Event::Progress(batch_size)).is_err() {
                 return Ok(());
             }
-            if result[0] != 0 {
-                let vanity_key = candidate.finalize(result[0], &ARGS.user_id, &mut rng)?;
+            for (candidate, &timestamp) in candidates.into_iter().zip(&results) {
+                if timestamp == 0 {
+                    continue;
+                }
+                let vanity_key = candidate.finalize(timestamp, &ARGS.user_id, &mut rng)?;
                 if tx.send(Event::Hit(Box::new(vanity_key))).is_err() {
                     return Ok(());
                 }
             }
 
-            candidate = candidate_next;
+            candidates = candidates_next;
             hashdata = hashdata_next;
         }
     }

@@ -1,5 +1,6 @@
 mod args;
 mod device;
+mod key_pool;
 mod pattern;
 mod vanity_key;
 
@@ -9,6 +10,7 @@ pub use args::*;
 pub use device::DeviceList;
 use indicatif::*;
 use indicatif_log_bridge::LogWrapper;
+pub use key_pool::{spawn_key_pool, PreparedCandidate};
 pub use pattern::HashPattern;
 pub use vanity_key::{KeyCandidate, VanitySecretKey};
 
@@ -121,9 +123,82 @@ pub fn refine_estimate(prior: Option<f64>, total_hashed: u64, hits: u64) -> Opti
     }
 }
 
+/// How one kernel launch spreads its threads over several keys
+#[derive(Debug, PartialEq, Eq)]
+pub struct LaunchShape {
+    pub threads_per_key: usize,
+    pub keys: usize,
+    /// Timestamps tried per key in one launch
+    pub hashes_per_key: u64,
+}
+
+/// Keeps the per-key thread count a multiple of common work-group sizes,
+/// so the driver is not forced into tiny work groups
+const THREADS_PER_KEY_ALIGN: usize = 256;
+/// Bounds the per-launch memory and the keys generated ahead for tiny time ranges
+const MAX_KEYS_PER_LAUNCH: usize = 1 << 16;
+
+/// Split a launch of `threads` threads doing `iteration` hashes each among keys.
+///
+/// A time range shorter than what one launch covers would leave most threads idle,
+/// so the launch then searches several keys side by side instead.
+pub fn launch_shape(threads: usize, iteration: usize, max_time_range: Option<u32>) -> LaunchShape {
+    let full = threads as u64 * iteration as u64;
+    let hashes_per_key = max_time_range.map_or(full, |range| full.min(range.into()));
+    if hashes_per_key == full {
+        return LaunchShape {
+            threads_per_key: threads,
+            keys: 1,
+            hashes_per_key,
+        };
+    }
+
+    let threads_per_key = (hashes_per_key.div_ceil(iteration as u64) as usize)
+        .next_multiple_of(THREADS_PER_KEY_ALIGN)
+        .min(threads);
+    LaunchShape {
+        threads_per_key,
+        keys: (threads / threads_per_key).clamp(1, MAX_KEYS_PER_LAUNCH),
+        hashes_per_key,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_shape_uses_one_key_when_the_range_fills_a_launch() {
+        let expected = LaunchShape {
+            threads_per_key: 1 << 20,
+            keys: 1,
+            hashes_per_key: 1 << 29,
+        };
+        assert_eq!(launch_shape(1 << 20, 512, None), expected);
+        assert_eq!(launch_shape(1 << 20, 512, Some(u32::MAX)), expected);
+    }
+
+    #[test]
+    fn launch_shape_splits_short_ranges_across_keys() {
+        // One day needs 169 threads of 512 iterations, rounded up to 256 threads
+        assert_eq!(
+            launch_shape(1 << 20, 512, Some(86400)),
+            LaunchShape {
+                threads_per_key: 256,
+                keys: 4096,
+                hashes_per_key: 86400,
+            }
+        );
+        // A range just short of a full launch still fits a single key
+        assert_eq!(launch_shape(1 << 20, 512, Some((1 << 29) - 1)).keys, 1);
+    }
+
+    #[test]
+    fn launch_shape_caps_keys_per_launch() {
+        let shape = launch_shape(1 << 26, 512, Some(1));
+        assert_eq!(shape.threads_per_key, 256);
+        assert_eq!(shape.keys, MAX_KEYS_PER_LAUNCH);
+    }
 
     #[test]
     fn manually_prepare_sha1_pads_to_big_endian_words() {

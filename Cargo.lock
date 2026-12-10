@@ -1334,6 +1334,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "crossbeam-channel",
  "env_logger",
  "hex",
  "indicatif",

@@ -7,9 +7,12 @@
 #define FUTURE_MODE (0)
 #endif
 
-__kernel void vanity_sha1(__constant uint *hashdata, __global uint *result, const ulong iter, const uint max_time_range) {
+// Dimension 0 walks the timestamps of one key, dimension 1 picks the key.
+// Key data lives in __global since many keys can exceed the __constant size limit.
+__kernel void vanity_sha1(__global const uint *hashdata, __global uint *result, const ulong iter, const uint max_time_range) {
+    const uint key = get_global_id(1);
     uint data[CHUNK * 16];
-    for (uint i = 0; i < CHUNK * 16; i++) data[i] = hashdata[i];
+    for (uint i = 0; i < CHUNK * 16; i++) data[i] = hashdata[key * CHUNK * 16 + i];
     uint nonce = data[1];
 
     uint thread_id = get_global_id(0);
@@ -82,7 +85,7 @@ __kernel void vanity_sha1(__constant uint *hashdata, __global uint *result, cons
         }
 
         if (FILTER(h)) {
-            *result = data[1];
+            result[key] = data[1];
             break;
         }
     }

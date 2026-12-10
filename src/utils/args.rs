@@ -95,7 +95,7 @@ pub struct Args {
     /// Maximum time range to search in seconds
     /// future_timestamp =  true: search from start_timestamp to (start_timestamp + max_time_range)
     /// future_timestamp = false: search from (start_timestamp - max_time_range) to start_timestamp
-    #[arg(long, verbatim_doc_comment)]
+    #[arg(long, verbatim_doc_comment, value_parser = clap::value_parser!(u32).range(1..))]
     pub max_time_range: Option<u32>,
 }
 
