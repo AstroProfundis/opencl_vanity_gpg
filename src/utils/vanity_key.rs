@@ -18,7 +18,7 @@ use smallvec::smallvec;
 
 use crate::ARGS;
 
-use super::{CipherSuite, HashPattern};
+use super::{format_timestamp, CipherSuite, HashPattern};
 
 impl CipherSuite {
     fn primary_key_type(self) -> KeyType {
@@ -293,9 +293,7 @@ impl VanitySecretKey {
         let created_at = self.secret_key.primary_key.created_at().as_secs();
         info!(
             "Created at: {} ({})",
-            chrono::DateTime::from_timestamp(created_at.into(), 0)
-                .unwrap_or_default()
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            format_timestamp(created_at.into()),
             created_at,
         );
         info!(

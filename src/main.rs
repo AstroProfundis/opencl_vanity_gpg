@@ -48,14 +48,12 @@ fn main() -> anyhow::Result<()> {
     // Determine the starting timestamp
     let start_timestamp = ARGS
         .start_timestamp
-        .unwrap_or_else(|| chrono::Utc::now().timestamp());
+        .unwrap_or_else(|| jiff::Timestamp::now().as_second());
 
     // Use the user-specified time range instead of dimension * iteration
     info!(
         "Starting search from {} and going {} in time{}",
-        chrono::DateTime::from_timestamp(start_timestamp, 0)
-            .unwrap_or_else(chrono::Utc::now)
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        format_timestamp(start_timestamp),
         if ARGS.future_timestamp {
             "forward"
         } else {
@@ -126,9 +124,7 @@ fn main() -> anyhow::Result<()> {
     info!(
         "Using base timestamp: {} ({})",
         initial_timestamp,
-        chrono::DateTime::from_timestamp(initial_timestamp as i64, 0)
-            .unwrap_or_else(chrono::Utc::now)
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        format_timestamp(initial_timestamp.into())
     );
 
     // Every key of a cipher suite pads to the same length, so one sample sizes the kernel

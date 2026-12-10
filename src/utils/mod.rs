@@ -123,6 +123,11 @@ pub fn refine_estimate(prior: Option<f64>, total_hashed: u64, hits: u64) -> Opti
     }
 }
 
+/// Format Unix seconds as RFC 3339, falling back to the bare number when out of range
+pub fn format_timestamp(seconds: i64) -> String {
+    jiff::Timestamp::from_second(seconds).map_or_else(|_| seconds.to_string(), |t| t.to_string())
+}
+
 /// How one kernel launch spreads its threads over several keys
 #[derive(Debug, PartialEq, Eq)]
 pub struct LaunchShape {
@@ -166,6 +171,12 @@ pub fn launch_shape(threads: usize, iteration: usize, max_time_range: Option<u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn format_timestamp_prints_rfc3339_or_falls_back() {
+        assert_eq!(format_timestamp(1_640_995_200), "2022-01-01T00:00:00Z");
+        assert_eq!(format_timestamp(i64::MAX), i64::MAX.to_string());
+    }
 
     #[test]
     fn launch_shape_uses_one_key_when_the_range_fills_a_launch() {
