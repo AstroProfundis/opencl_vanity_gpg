@@ -3,7 +3,7 @@ mod device;
 mod pattern;
 mod vanity_key;
 
-use std::{fmt::Write, mem};
+use std::fmt::Write;
 
 pub use args::*;
 pub use device::DeviceList;
@@ -24,21 +24,11 @@ pub fn manually_prepare_sha1(hashdata: Vec<u8>) -> Vec<u32> {
     result_u8.push(0x80);
     result_u8.resize(padded_length, 0);
 
-    // convert Vec<u8> to Vec<u32>
-    // https://stackoverflow.com/questions/49690459/converting-a-vecu32-to-vecu8-in-place-and-with-minimal-overhead
-    let mut result_u32 = unsafe {
-        let ptr = result_u8.as_mut_ptr() as *mut u32;
-        let length = result_u8.len() / 4;
-        let capacity = result_u8.capacity() / 4;
-        mem::forget(result_u8);
-        Vec::from_raw_parts(ptr, length, capacity)
-    };
-
-    // assert_eq!(result_u32.len() % 16, 0);
     // SHA-1 uses big-endian words and length
-    for pos in &mut result_u32 {
-        *pos = pos.to_be();
-    }
+    let mut result_u32: Vec<u32> = result_u8
+        .chunks_exact(4)
+        .map(|word| u32::from_be_bytes(word.try_into().unwrap()))
+        .collect();
 
     let bit_length = hashdata.len() * 8;
     result_u32[padded_length / 4 - 1] = (bit_length) as u32;
@@ -134,6 +124,23 @@ pub fn refine_estimate(prior: Option<f64>, total_hashed: u64, hits: u64) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manually_prepare_sha1_pads_to_big_endian_words() {
+        // FIPS 180-4 example: "abc" is one block ending with the 24-bit length
+        let words = manually_prepare_sha1(b"abc".to_vec());
+        assert_eq!(words.len(), 16);
+        assert_eq!(words[0], 0x61626380);
+        assert!(words[1..15].iter().all(|&w| w == 0));
+        assert_eq!(words[15], 24);
+
+        // 56 bytes leave no room for the length, so padding spills into a second block
+        let words = manually_prepare_sha1(vec![0xAB; 56]);
+        assert_eq!(words.len(), 32);
+        assert_eq!(words[13], 0xABABABAB);
+        assert_eq!(words[14], 0x80000000);
+        assert_eq!(words[31], 56 * 8);
+    }
 
     #[test]
     fn refine_estimate_without_hits_keeps_prior() {
