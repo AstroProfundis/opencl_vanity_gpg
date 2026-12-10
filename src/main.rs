@@ -11,7 +11,6 @@ use std::{
     sync::{mpsc::*, LazyLock},
     thread,
     time::{Duration, Instant},
-    usize,
 };
 use utils::ARGS;
 use utils::*;
