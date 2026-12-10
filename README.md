@@ -34,9 +34,11 @@ Usage: opencl_vanity_gpg [OPTIONS]
 Options:
   -c, --cipher-suite <CIPHER_SUITE>
           Cipher suite of the vanity key
-          ed25519, ecdsa-****, rsa**** => Primary key
-          cv25519,  ecdh-****          => Subkey
-          Use gpg CLI for further editing of the key. [default: ed25519] [possible values: ed25519, cv25519, rsa2048, rsa3072, rsa4096, ecdh-p256, ecdh-p384, ecdh-p521, ecdsa-p256, ecdsa-p384, ecdsa-p521]
+          ed25519, ecdsa-****, rsa****, ed25519-rfc9580 => Primary key
+          cv25519,  ecdh-****,          x25519-rfc9580  => Subkey
+          *-rfc9580 use the native RFC 9580 algorithms, which GnuPG 2.4 cannot import:
+          they are for RFC 9580 implementations such as Sequoia.
+          Use gpg CLI for further editing of the key. [default: ed25519] [possible values: ed25519, cv25519, rsa2048, rsa3072, rsa4096, ecdh-p256, ecdh-p384, ecdh-p521, ecdsa-p256, ecdsa-p384, ecdsa-p521, ed25519-rfc9580, x25519-rfc9580]
   -u, --user-id <USER_ID>
           OpenPGP compatible user ID [default: "Dummy <dummy@example.com>"]
   -p, --pattern <PATTERN>
@@ -65,6 +67,9 @@ Options:
           Adjust it to maximum your device's usage
   -i, --iteration <ITERATION>
           Adjust it to maximum your device's usage [default: 512]
+      --cpu-threads <CPU_THREADS>
+          Number of CPU threads generating keys for the devices
+          Defaults to half of the logical CPUs, at least 1
       --timeout <TIMEOUT>
           Exit after a specified time in seconds
       --oneshot
@@ -86,41 +91,43 @@ Options:
           Example: 1640995200 (Jan 1, 2022 00:00:00 UTC)
       --max-time-range <MAX_TIME_RANGE>
           Maximum time range to search in seconds
-          future_timestamp=true: search from start_timestamp to (start_timestamp + max_time_range)
-          future_timestamp=false: search from (start_timestamp - max_time_range) to start_timestamp [default: 86400000]
+          future_timestamp =  true: search from start_timestamp to (start_timestamp + max_time_range)
+          future_timestamp = false: search from (start_timestamp - max_time_range) to start_timestamp
   -h, --help
           Print help
   -V, --version
           Print version
 
-$ opencl_vanity_gpg -p 11XXYYZZ --oneshot
-[2025-01-08T19:00:25Z INFO  opencl_vanity_gpg] Using device: Apple M1 Pro
-[2025-01-08T19:00:25Z INFO  opencl_vanity_gpg] Auto set thread: 1048576
-[2025-01-08T19:00:25Z INFO  opencl_vanity_gpg] You will get vanity keys created after 2008-01-05T00:11:53.021Z
-[2025-01-08T19:00:25Z WARN  opencl_vanity_gpg] No output dir given. Generated vanity keys will not be saved.
-[2025-01-08T19:00:26Z INFO  opencl_vanity_gpg::utils::vanity_key] Get a vanity key:
+$ opencl_vanity_gpg -p 11XXYYZZ --oneshot -t 65536 --cpu-threads 1
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg] Starting search from 2026-12-10T07:39:51Z and going backward in time
+[2026-12-10T07:39:51Z WARN  opencl_vanity_gpg] No output dir given. Generated vanity keys will not be saved.
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg] Using base timestamp: 1796888391 (2026-12-10T07:39:51Z)
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg] Worker #0 using device: gfx1103
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg] Generating keys on 1 threads
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg::utils::vanity_key] Get a vanity key: 
 -----BEGIN PGP PRIVATE KEY BLOCK-----
 
-xVgER4EupBYJKwYBBAHaRw8BAQdAI4vIy0CaErtwj1iAQInMQYwIz4BMo30MfS1s
-Kg0FYMUAAP4oOaeAXKE3fHhq1H28qYI+j7awA2iYQW7+fgTODpyXWxAfzRlEdW1t
-eSA8ZHVtbXlAZXhhbXBsZS5jb20+wo4EEBYIADYCGQEFAmd+y0oCGwMECwkIBwUV
-CgkICwUWAgMBAAEnFiEEucj6sO6iKUnbGDpx5F4DcRHMZiIACgkQ5F4DcRHMZiJ0
-iQD/cUPO7lBsDbg5wyFwXalTvzcac8865OakjsdmA+bJPc8A/insYTxgzA/boh7i
-ieogUSu64E0VyYGnfjcnIMX33mQPx10ER4EupBIKKwYBBAGXVQEFAQEHQPHXTpFg
-T6dZ/eudJ0W+JzzfuzK8cCWlDcaWD/DEogVRAwEIBwAA/2I4tvG84tjPcZGxClnJ
-nUpTRDrLvKtelZ5QBZLJbNJoEjXCeAQYFggAIAUCZ37LSgIbDBYhBLnI+rDuoilJ
-2xg6ceReA3ERzGYiAAoJEOReA3ERzGYi8QwBAPr0n0eGhbNt5PMUfDccx4ttthFm
-xsCkD3wdoVaA7t/BAQCvPyuVmtJN4M8gsYNRZYEfLwb1BIckohZv+svENGSqAw==
-=ZeYm
+xVgEaSNkExYJKwYBBAHaRw8BAQdANx9T23rQwLBoO7KGlOFJAunDpbgyT5TVqdnu
+l68KyaEAAQDYakjnBS7b3DWzDyNggo1H5lkrQiVtBmmqnqKegoADLA2SzRlEdW1t
+eSA8ZHVtbXlAZXhhbXBsZS5jb20+wpEEExYIADkFAmkjZBMWIQTB8RougpSaqpnd
+1doc17cJETOZ7gIbAwIeAQQLCQgHBRUKCQgLBRYCAwEAAScCGQEACgkQHNe3CREz
+me6OXQEA9107CQ9N+XlNqvJCr6R4H34eYrRS47ozATNlWnKsEBEA/iFF/TS+T1+L
+zrHyMZHfxQnvvOhEPb85f8YWwLXLF1sNx10EaSNkExIKKwYBBAGXVQEFAQEHQP+i
+DIT9OgdKuaQ8TEKzP9FGOsOnq5d9FgeAc3AzVYhDAwEIBwAA/39i/rEXigdgf0qs
+SH/3xNPtgXtiw/N1CAZOTUHyG8PAEVHCeAQYFggAIAUCaSNkEwIbDBYhBMHxGi6C
+lJqqmd3V2hzXtwkRM5nuAAoJEBzXtwkRM5nu/cQA/AuUwJfPdLEPbHWmJ8eI30PO
+Dl2OiEL+gAg6LydblQWKAQDphwXvc4LgALwjoclQsjYUcJqQe+8Si0zQkEJ6IF3Q
+Aw==
+=SbqK
 -----END PGP PRIVATE KEY BLOCK-----
 
-[2025-01-08T19:00:26Z INFO  opencl_vanity_gpg::utils::vanity_key] Created at: 2008-01-06T19:40:20.000Z (1199648420)
-[2025-01-08T19:00:26Z INFO  opencl_vanity_gpg::utils::vanity_key] Fingerprint #0: B9C8FAB0EEA22949DB183A71E45E037111CC6622
-[2025-01-08T19:00:26Z INFO  opencl_vanity_gpg::utils::vanity_key] Fingerprint #1: 7FBC6D063D9C4CF4C281E8A14876C8831552E9B4
-[2025-01-08T19:00:26Z INFO  opencl_vanity_gpg] Hashed: 536.87M (512.00x) Time: 1.53s Speed: 351.76M hash/s
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg::utils::vanity_key] Created at: 2025-11-23T19:44:19Z (1763927059)
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg::utils::vanity_key] Fingerprint #0: C1F11A2E82949AAA99DDD5DA1CD7B709113399EE
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg::utils::vanity_key] Fingerprint #1: E5465C35EBB13CD3795A241F010B61A6D0629547
+[2026-12-10T07:39:51Z INFO  opencl_vanity_gpg] Hashed: 33.55M (32.00x) Time: 0.04s Speed: 925.46M hash/s
 ```
 
-一个 Curve25519 的密钥由用来签名和认证的 Ed25519 主密钥和用来加密的 Cv25519 子密钥组成。VanityGPG [只能生成主密钥为“靓号”的密钥](https://github.com/RedL0tus/VanityGPG/issues/5)，而这个项目也可以生成子密钥为“靓号”的密钥（只需要添加参数 `-c cv25519` 即可）。对于其他 NISP P-\*\*\* 的椭圆曲线的密钥也是类似的。
+一个 Curve25519 的密钥由用来签名和认证的 Ed25519 主密钥和用来加密的 Cv25519 子密钥组成。VanityGPG [只能生成主密钥为“靓号”的密钥](https://github.com/RedL0tus/VanityGPG/issues/5)，而这个项目也可以生成子密钥为“靓号”的密钥（只需要添加参数 `-c cv25519` 即可）。对于其他 NISP P-\*\*\* 的椭圆曲线的密钥也是类似的。`ed25519-rfc9580` 和 `x25519-rfc9580` 使用 RFC 9580 原生的 Ed25519/X25519 算法，“靓号”分别在主密钥和子密钥上，目前 GnuPG 2.4 无法导入这类密钥，适用于 Sequoia 等支持 RFC 9580 的实现。
 
 # 性能对比
 

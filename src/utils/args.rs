@@ -14,7 +14,7 @@ pub struct Args {
     /// ed25519, ecdsa-****, rsa****, ed25519-rfc9580 => Primary key
     /// cv25519,  ecdh-****,          x25519-rfc9580  => Subkey
     /// *-rfc9580 use the native RFC 9580 algorithms, which GnuPG 2.4 cannot import:
-    /// they are for Sequoia, RNP, GopenPGP and other RFC 9580 implementations.
+    /// they are for RFC 9580 implementations such as Sequoia.
     /// Use gpg CLI for further editing of the key.
     #[arg(short, long, default_value_t, value_enum, verbatim_doc_comment)]
     pub cipher_suite: CipherSuite,
